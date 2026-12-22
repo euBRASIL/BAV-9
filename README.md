@@ -1,37 +1,48 @@
-# BAV-9 — análise do projeto V2.5
+# BAV-9
 
-## Visão geral
+Projeto experimental em SystemVerilog com módulos de coprocessamento matemático, cálculo de ângulos e varredura de dados. Os módulos ativos da árvore principal **não formam um único top-level integrado**; as versões completas da CPU estão preservadas nos pacotes históricos em `releases/archives/`.
 
-- Projeto experimental de hardware digital descrito em SystemVerilog.
-- A versão V2.5 combina um gerador de dados, RAMs, uma CPU de 260 bits com acumulador de 520 bits e um acelerador para varrer dois conjuntos de dados em paralelo.
-- A V2.5 reutiliza o core da V2.4 e mantém sua ISA; o scanner é iniciado por sinais externos do top-level, não por uma nova instrução da CPU.
-- O arquivo `BAV9_V2_5.zip` inclui RTL, testbenches, Makefile, changelogs e implementações históricas das versões anteriores.
+## Módulos ativos
 
-## Blocos principais
+- `rtl/bav9_coproc.sv`: operações de ponderação, soma BCD, ângulo e autoverificação.
+- `rtl/bav9_angle_opt.v`: conversão otimizada de índice em ângulo, quadrante, trilha e setor.
+- `rtl/bav9_parallel_scan.sv`: varredura concorrente de pesos e quadrantes. A semântica atual retorna a soma dos pesos e usa os quadrantes como verificação de partição.
 
-- **`rtl/weight_engine.sv`**: gera 800 pesos, cada um igual ao índice (de 1 a 800) multiplicado por 9.000.000. Agrupa esses pesos em 80 valores de quadrante, somando 10 pesos consecutivos em cada grupo.
-- **RAMs**: armazenam os pesos (`800 × 64 bits`) e os quadrantes (`80 × 64 bits`). Na V2.5, `bav9_dual_read_ram.sv` oferece uma porta de escrita e duas portas síncronas de leitura independentes.
-- **CPU (`rtl/bav9_v24_core.sv`)**: tem quatro registradores gerais de 260 bits, memória de programa de 256 instruções de 32 bits, ALU, instruções estendidas e acumulador de 520 bits. A execução é single-issue.
-- **ALU (`rtl/bav9_alu260.sv`)**: implementa soma, subtração, multiplicação, divisão, módulo e comparação unsigned em operandos de 260 bits.
-- **MAC (`rtl/bav9_mac_pipeline.sv`)**: multiplica operandos de 260 bits e soma o produto a um acumulador de 520 bits. O datapath tem três estágios registrados, mas o core espera cada operação terminar antes de avançar; isso não equivale a uma CPU com issue múltiplo.
-- **Scanner V2.5 (`rtl/bav9_parallel_scan.sv`)**: lê simultaneamente os 800 pesos e os 80 quadrantes pelas segundas portas das RAMs, mantendo separadas as portas usadas pela CPU. A interface externa reporta estado, erro, total e overflow.
+No modo `RAMP_FREE`, o coprocessador atribui ao índice `k` o peso `k × 0,0009`, para `k=1..800`. Assim, cada posição tem um peso distinto; cada quadrante agrega 10 posições e cada rodilho agrega 4 quadrantes (40 posições). O total é variável por modo: a rampa soma `288,36`, enquanto o kernel constante soma `0,72` (valores expressos na escala decimal do módulo). Os subtotais de quadrantes e rodilhos ficam disponíveis em vetores compactados.
+
+Nos comandos `DIGIT_A` e `DIGIT_B`, os 80 dígitos BCD (Q1 no nibble mais significativo) são convertidos, um por ciclo, para um inteiro binário exato de 266 bits em `identifier_value`; `identifier_bcd` também preserva a representação original, incluindo zeros à esquerda. A conversão equivale à soma posicional `Σ dígito[q] × 10^(79-q)`, é injetiva para magnitudes de 0 a `10^80-1` (`10^80 < 2^266`) e não usa redução modular nem soma de hashes. É um identificador determinístico, não um nonce criptográfico ou elemento de campo finito. A rampa geométrica é calculada pela posição; sua soma não é usada como identificador.
+
+A sequência geométrica e os subtotais servem para análise, não para substituir o identificador exato. A sequência que dobra a partir de `0,0009` não atinge `0,72`, e uma sigmoide quantizada não garante ausência de colisões.
+
+## Estrutura
+
+- `rtl/`: módulos ativos.
+- `tb/`: testbenches correspondentes aos módulos ativos.
+- `docs/`: documentos de origem e análise comparativa do projeto.
+- `releases/archives/`: pacotes ZIP originais das versões V1.8 a V2.5, mantidos sem alteração.
 
 ## Testes
 
-- `make test` executa os testbenches de V2.4, V2.5, MAC e ALU.
-- O Makefile usa Icarus Verilog (`iverilog`) com SystemVerilog 2012 e `vvp`.
-- Os testbenches cobrem a geração do dataset, a proteção contra leitura antes de `dataset_ready`, operações da CPU, MAC, varreduras e overflow do acumulador.
+Com Icarus Verilog instalado, execute:
 
-## Observações e pontos de atenção
+```sh
+make test
+```
 
-- **Inconsistência no total do scanner:** a soma dos 800 pesos é `2.883.600.000.000`. Como cada quadrante é a soma de um grupo de 10 desses mesmos pesos, a soma dos 80 quadrantes também é `2.883.600.000.000`. O RTL do scanner soma os dois conjuntos; portanto, seu total combinado deve ser `5.767.200.000.000`. Porém, `tb/tb_v25.sv` e a documentação V2.5 esperam `2.883.600.000.000`. É preciso decidir se o scanner deve combinar pesos e quadrantes ou calcular apenas uma dessas somas, e alinhar o teste e a documentação à semântica escolhida.
-- **Proteção durante a varredura:** o top-level impede iniciar o scanner antes de `dataset_ready`, mas não impede explicitamente iniciar a geração novamente enquanto o scanner está ocupado. Como os dados podem ser sobrescritos durante as leituras, o sistema deve evitar essa condição.
-- **Escopo matemático descrito:** a descrição inicial do repositório menciona 40 ângulos vetoriais e simetria do número 9. Nos arquivos RTL e na documentação V2.5 examinados, não encontrei implementação ou especificação matemática desses ângulos ou dessa simetria. O que está implementado de forma explícita é a geração linear de pesos e a soma de grupos de 10.
-- **Overflow do scanner:** a saída tem 520 bits, mas a soma de 880 valores de 64 bits não alcança essa largura; para os dados atuais, o overflow do total combinado não é esperado. O acumulador de 520 bits da CPU, por outro lado, é usado pelo MAC.
+Os testbenches ativos cobrem o coprocessador (incluindo os subtotais dos 80 quadrantes e 20 rodilhos) e o scanner. O módulo otimizado de ângulos ainda não tem um testbench dedicado.
 
-## Estrutura do pacote
+## Simulação de blockchain e IA
 
-- `rtl/`: implementação atual de CPU, ALU, MAC, RAM, gerador e scanner.
-- `tb/`: testbenches de integração e de blocos.
-- `docs/`: arquitetura e changelogs das versões recentes.
-- `legacy/`, `legacy_v21/` e `legacy_v23/`: versões anteriores preservadas como referência.
+O protótipo em `blockchain_sim/` não usa rede nem consenso distribuído. Cada lançamento recebe uma magnitude decimal de exatamente 80 dígitos, calcula seu identificador exato, classifica-a em 800 faixas logarítmicas (20 rodilhos × 40 setores), acrescenta um bloco ligado por SHA-256 e atualiza um classificador incremental de centroides. O rótulo de treinamento vem da própria classificação geométrica; é uma demonstração reproduzível, não uma IA treinada para prever dados externos.
+
+Execute com um ou mais valores de 80 dígitos:
+
+```sh
+python3 -m blockchain_sim <magnitude80> [<magnitude80> ...]
+```
+
+O SHA-256 serve apenas para demonstrar encadeamento e detecção de alterações; não há mineração, nonce criptográfico, rede, validação por consenso ou garantia de imutabilidade. `make test` executa também os testes dessa simulação.
+
+## Compatibilidade entre versões
+
+O scanner do pacote V2.5 histórico soma pesos **e** quadrantes, enquanto sua documentação/teste espera apenas uma dessas somas. O scanner ativo foi atualizado para a semântica de partição: retorna `2.883.600.000.000` e falha se os totais de pesos e quadrantes divergirem. A análise registra essa e outras diferenças em [`docs/PROJECT_REVIEW.md`](docs/PROJECT_REVIEW.md).
