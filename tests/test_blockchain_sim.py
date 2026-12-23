@@ -1,6 +1,13 @@
 import unittest
+from itertools import islice
 
-from blockchain_sim import BlockchainSimulation, classify_magnitude, weight_geometry
+from blockchain_sim import (
+    BlockchainSimulation,
+    classify_magnitude,
+    iter_iangular_nonces,
+    iter_iangular_nonces_below_quarter,
+    weight_geometry,
+)
 
 
 def magnitude(value: int) -> str:
@@ -36,6 +43,32 @@ class MagnitudeClassificationTests(unittest.TestCase):
             classify_magnitude("0" * 79 + "x")
         with self.assertRaises(ValueError):
             classify_magnitude("0" * 79 + "１")
+
+    def test_iangular_nonce_patterns_convert_to_exact_80_digit_values(self) -> None:
+        nonces = iter_iangular_nonces()
+        first_candidates = list(islice(nonces, 11))
+
+        self.assertEqual(first_candidates[0].value, int("1" * 80))
+        self.assertEqual(first_candidates[8].value, int("9" * 80))
+        self.assertEqual(first_candidates[9].value, int("12" * 40))
+        self.assertEqual(first_candidates[10].value, int("13" * 40))
+
+        quartet_candidates = list(islice(iter_iangular_nonces(), 45, 47))
+        self.assertEqual(quartet_candidates[0].value, int("1222" * 20))
+        self.assertEqual(quartet_candidates[1].value, int("1333" * 20))
+
+    def test_iangular_quarter_limit_stays_below_half_and_maps_quadrants(self) -> None:
+        candidates = list(iter_iangular_nonces_below_quarter())
+        maximum = 10**80 - 1
+
+        self.assertEqual(len(candidates), 80)
+        self.assertTrue(all(nonce.value <= maximum // 4 for nonce in candidates))
+        self.assertTrue(all(2 * nonce.value < maximum for nonce in candidates))
+        self.assertEqual([nonce.quadrant for nonce in candidates], list(range(1, 81)))
+        self.assertTrue(all(len(nonce.magnitude_bcd) == 80 for nonce in candidates))
+        self.assertTrue(
+            all(int(nonce.magnitude_bcd) == nonce.value for nonce in candidates)
+        )
 
 
 class WeightGeometryTests(unittest.TestCase):

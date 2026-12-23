@@ -3,11 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 from bisect import bisect_right
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, localcontext
 from functools import lru_cache
 
 DIGIT_COUNT = 80
+MAX_NONCE_VALUE = 10**DIGIT_COUNT - 1
+QUARTER_SPACE_BOUNDARY = MAX_NONCE_VALUE // 4
 TRACK_COUNT = 20
 SECTORS_PER_TRACK = 40
 BIN_COUNT = TRACK_COUNT * SECTORS_PER_TRACK
@@ -18,6 +21,7 @@ ZERO_HASH = "0" * 64
 
 @dataclass(frozen=True)
 class MagnitudeClass:
+    magnitude_bcd: str
     value: int
     bin_index: int
     track: int
@@ -82,6 +86,7 @@ def classify_magnitude(magnitude_bcd: str) -> MagnitudeClass:
             log_feature = float(log10_value / Decimal(80))
 
     return MagnitudeClass(
+        magnitude_bcd=magnitude_bcd,
         value=value,
         bin_index=bin_index,
         track=bin_index // SECTORS_PER_TRACK + 1,
@@ -90,6 +95,39 @@ def classify_magnitude(magnitude_bcd: str) -> MagnitudeClass:
         angle_tenths_degree=((bin_index + 1) * 9) % 7200,
         log_feature=log_feature,
     )
+
+
+def iter_iangular_nonces() -> Iterator[MagnitudeClass]:
+    for digit in range(1, 10):
+        yield classify_magnitude(str(digit) * DIGIT_COUNT)
+
+    for repeated_digits in (1, 3):
+        for first in range(1, 9):
+            for second in range(first + 1, 10):
+                pattern = str(first) + str(second) * repeated_digits
+                magnitude_bcd = pattern * (DIGIT_COUNT // len(pattern))
+                yield classify_magnitude(magnitude_bcd)
+
+
+def iter_iangular_nonces_below_quarter() -> Iterator[MagnitudeClass]:
+    thresholds = _log_bin_thresholds()
+    for quadrant in range(1, 81):
+        first_bin = (quadrant - 1) * 10
+        lower = 0 if quadrant == 1 else thresholds[first_bin]
+        upper = min(
+            thresholds[quadrant * 10] - 1,
+            QUARTER_SPACE_BOUNDARY,
+        )
+        if lower > upper:
+            raise ArithmeticError(f"no nonce available for quadrant Q{quadrant}")
+
+        value = (lower + upper) // 2
+        nonce = classify_magnitude(f"{value:0{DIGIT_COUNT}d}")
+        if nonce.quadrant != quadrant:
+            raise ArithmeticError(f"generated nonce did not map to Q{quadrant}")
+        if 2 * nonce.value >= MAX_NONCE_VALUE:
+            raise ArithmeticError("quarter-space nonce exceeded half-space bound")
+        yield nonce
 
 
 def weight_geometry() -> dict[str, object]:
