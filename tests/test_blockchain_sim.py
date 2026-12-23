@@ -100,7 +100,34 @@ class BlockchainSimulationTests(unittest.TestCase):
         self.assertIsNone(first.payload["ai_update"]["prediction_before_training"])
         self.assertTrue(second.payload["ai_update"]["prediction_correct"])
         self.assertEqual(second.payload["ai_update"]["samples_seen"], 2)
+        self.assertEqual(first.payload["weight_nonce"]["subweights"], [1] * 20)
+        self.assertEqual(second.payload["weight_nonce"]["subweights"], [2] * 20)
         self.assertTrue(simulation.validate_chain())
+
+    def test_launch_records_reversible_20_by_4_weight_nonce_matrix(self) -> None:
+        magnitude_bcd = magnitude(123)
+        simulation = BlockchainSimulation()
+        block = simulation.launch(magnitude_bcd)
+        weight_nonce = block.payload["weight_nonce"]
+        matrix = weight_nonce["matrix"]
+
+        self.assertEqual(weight_nonce["quadrants_per_subweight"], 4)
+        self.assertEqual(weight_nonce["digit_order"], "Q1_most_significant")
+        self.assertEqual(len(matrix), 20)
+        self.assertTrue(all(len(row) == 4 for row in matrix))
+        recovered_digits = "".join(
+            str(value // subweight)
+            for row, subweight in zip(matrix, weight_nonce["subweights"])
+            for value in row
+        )
+        self.assertEqual(recovered_digits, magnitude_bcd)
+        self.assertTrue(
+            all(
+                value % subweight == 0
+                for row, subweight in zip(matrix, weight_nonce["subweights"])
+                for value in row
+            )
+        )
 
     def test_detects_tampering(self) -> None:
         simulation = BlockchainSimulation()

@@ -130,6 +130,27 @@ def iter_iangular_nonces_below_quarter() -> Iterator[MagnitudeClass]:
         yield nonce
 
 
+def _build_weight_nonce_matrix(
+    magnitude_bcd: str, subweights: list[int]
+) -> list[list[int]]:
+    _parse_magnitude(magnitude_bcd)
+    if len(subweights) != TRACK_COUNT:
+        raise ValueError(f"exactly {TRACK_COUNT} subweights are required")
+    if any(
+        not isinstance(weight, int) or isinstance(weight, bool) or weight <= 0
+        for weight in subweights
+    ):
+        raise ValueError("subweights must be positive integers")
+
+    return [
+        [
+            int(magnitude_bcd[track * 4 + quadrant]) * subweights[track]
+            for quadrant in range(4)
+        ]
+        for track in range(TRACK_COUNT)
+    ]
+
+
 def weight_geometry() -> dict[str, object]:
     quadrant_weights = []
     for quadrant in range(1, 81):
@@ -217,6 +238,11 @@ class BlockchainSimulation:
 
     def launch(self, magnitude_bcd: str) -> Block:
         magnitude = classify_magnitude(magnitude_bcd)
+        weight_round = self.model.samples_seen + 1
+        subweights = [weight_round] * TRACK_COUNT
+        weight_nonce_matrix = _build_weight_nonce_matrix(
+            magnitude_bcd, subweights
+        )
         predicted_before_training = self.model.predict(magnitude.log_feature)
         samples_for_class = self.model.update(
             magnitude.log_feature, magnitude.bin_index
@@ -234,6 +260,13 @@ class BlockchainSimulation:
                 "angle_tenths_degree": magnitude.angle_tenths_degree,
             },
             "weight_geometry": self.geometry,
+            "weight_nonce": {
+                "round": weight_round,
+                "subweights": subweights,
+                "quadrants_per_subweight": 4,
+                "digit_order": "Q1_most_significant",
+                "matrix": weight_nonce_matrix,
+            },
             "ai_update": {
                 "algorithm": "online-nearest-centroid-v1",
                 "feature_log10_normalized": format(magnitude.log_feature, ".17g"),

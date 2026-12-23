@@ -43,7 +43,7 @@ python3 -m blockchain_sim <magnitude80> [<magnitude80> ...]
 
 O SHA-256 serve apenas para demonstrar encadeamento e detecção de alterações; não há mineração, nonce criptográfico, rede, validação por consenso ou garantia de imutabilidade. `make test` executa também os testes dessa simulação.
 
-O protótipo também expõe `iter_iangular_nonces()`, um gerador determinístico de candidatos decimais de 80 dígitos: primeiro `111…` a `999…`, depois padrões cíclicos `12`, `13`, …, `89` e `1222`, `1333`, …, `8999`. `iter_iangular_nonces_below_quarter()` gera um representante de cada quadrante Q1–Q80 usando os limites logarítmicos existentes, limitado a 25% de `10^80−1` (logo, estritamente abaixo de 50%). Cada candidato é convertido para inteiro exato. Esta é a primeira sequência especificada para a IAngular; não é treinamento de IA nem um nonce criptográfico.
+O protótipo também expõe `iter_iangular_nonces()`, um gerador determinístico de candidatos decimais de 80 dígitos: primeiro `111…` a `999…`, depois padrões cíclicos `12`, `13`, …, `89` e `1222`, `1333`, …, `8999`. `iter_iangular_nonces_below_quarter()` gera um representante de cada quadrante Q1–Q80 usando os limites logarítmicos existentes, limitado a 25% de `10^80−1` (logo, estritamente abaixo de 50%). Cada candidato é convertido para inteiro exato. Em cada lançamento da simulação, o bloco inclui `weight_nonce`: uma matriz 20×4 onde cada dígito é multiplicado pelo subpeso da sua linha; todos os 20 subpesos começam em 1 e avançam juntos a cada lançamento. A matriz é reversível usando os subpesos registrados, e `magnitude_bcd` preserva os 80 dígitos, inclusive zeros à esquerda. Esta é uma simulação determinística, não treinamento criptográfico nem um nonce ECDSA.
 
 ## Compatibilidade entre versões
 
